@@ -1,0 +1,21 @@
+# Onde cada ambiente deste sistema roda. Copiar para deploy/ambientes.yml e preencher.
+# onde: azure | ser | dell
+#   azure → app = nome do App Service; o segredo AZURE_PUBLISH_PROFILE fica no environment do GitHub
+#   ser/dell → runner = label do runner self-hosted; o repo precisa de deploy/deploy.sh <AMBIENTE>
+# url: endereço base para o health check (<url>/api/health)
+# Regra: SER nunca é produção. PR = Dell (sistema interno) ou Azure (alunos/clientes).
+
+DE:
+  onde: ser
+  runner: ser
+  url: http://ser:8100
+
+PP:
+  onde: azure
+  app: meu-sistema-pp          # plano grátis F1
+  url: https://meu-sistema-pp.azurewebsites.net
+
+PR:
+  onde: azure
+  app: meu-sistema
+  url: https://meu-sistema.azurewebsites.net
