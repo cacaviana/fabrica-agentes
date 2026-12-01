@@ -1,0 +1,141 @@
+# Pipeline DE → PP → PR (modelo da skill deploy-esteira). Copiar para .github/workflows/deploy.yml.
+# PR na main → CI · merge na main → build (1 vez) + DE · tag vX.Y.Z → PP · Release publicada → PR.
+# Os destinos de cada ambiente ficam em deploy/ambientes.yml. Nunca zip manual: quem publica é este pipeline.
+name: deploy
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente
+        type: choice
+        options: [DE, PP, PR]
+      versao:
+        description: Tag a publicar (ex. v1.4.0). Vazio = último commit da main
+        required: false
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  deployments: write
+
+jobs:
+  ci:
+    name: CI (make check)
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Ajuste as linguagens do sistema (Python/Node) antes do make check.
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: make check
+
+  build:
+    name: Build (uma vez só)
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: make build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ github.sha }}
+          path: |
+            .
+            !.git
+          retention-days: 90
+
+  resolver:
+    name: Qual ambiente e qual versão
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      ambiente: ${{ steps.r.outputs.ambiente }}
+      sha: ${{ steps.r.outputs.sha }}
+      run_build: ${{ steps.r.outputs.run_build }}
+      onde: ${{ steps.r.outputs.onde }}
+      app: ${{ steps.r.outputs.app }}
+      runner: ${{ steps.r.outputs.runner }}
+      url: ${{ steps.r.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          IN_AMB: ${{ inputs.ambiente }}
+          IN_VER: ${{ inputs.versao }}
+        run: |
+          set -euo pipefail
+          case "$EVENTO" in
+            push)    if [[ "$REF" == refs/tags/* ]]; then AMB=PP; VER="${REF#refs/tags/}"; else AMB=DE; VER=""; fi ;;
+            release) AMB=PR; VER="${{ github.event.release.tag_name }}" ;;
+            workflow_dispatch) AMB="$IN_AMB"; VER="$IN_VER" ;;
+          esac
+          if [ -n "$VER" ]; then SHA=$(git rev-list -n1 "$VER"); else SHA=$(git rev-parse origin/main); fi
+          # O artefato foi construído no merge da main para este SHA: achar esse run.
+          if [ "$EVENTO" = push ] && [ "$AMB" = DE ]; then RUN="${{ github.run_id }}"; else
+            RUN=$(gh run list --workflow deploy.yml --branch main --event push --status success --commit "$SHA" -L 1 --json databaseId -q '.[0].databaseId')
+            [ -n "$RUN" ] || { echo "::error::Nenhum build verde da main para $SHA. Faça o merge antes da tag."; exit 1; }
+          fi
+          v(){ yq -r ".${AMB}.$1 // \"\"" deploy/ambientes.yml; }
+          {
+            echo "ambiente=$AMB"; echo "sha=$SHA"; echo "run_build=$RUN"
+            echo "onde=$(v onde)"; echo "app=$(v app)"; echo "runner=$(v runner)"; echo "url=$(v url)"
+          } >> "$GITHUB_OUTPUT"
+          echo "### $AMB ← ${VER:-main} (${SHA:0:7}) · destino: $(v onde) $(v app)$(v runner)" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy ${{ needs.resolver.outputs.ambiente }}
+    needs: [resolver, build]
+    if: always() && needs.resolver.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    environment:
+      name: ${{ needs.resolver.outputs.ambiente }}
+      url: ${{ needs.resolver.outputs.url }}
+    # Azure → máquina do GitHub; SER/Dell → runner self-hosted com o label do ambientes.yml
+    runs-on: ${{ needs.resolver.outputs.onde == 'azure' && 'ubuntu-latest' || needs.resolver.outputs.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ needs.resolver.outputs.sha }}
+          path: app
+          run-id: ${{ needs.resolver.outputs.run_build }}
+          github-token: ${{ github.token }}
+
+      - name: Publicar na Azure (App Service)
+        if: needs.resolver.outputs.onde == 'azure'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ needs.resolver.outputs.app }}
+          publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE }}   # segredo do environment (DE/PP/PR)
+          package: app
+
+      - name: Publicar na máquina de casa (SER/Dell)
+        if: needs.resolver.outputs.onde != 'azure'
+        working-directory: app
+        run: bash deploy/deploy.sh "${{ needs.resolver.outputs.ambiente }}"
+
+      - name: Health check
+        if: needs.resolver.outputs.url != ''
+        run: curl -fsS --retry 20 --retry-delay 10 --retry-all-errors "${{ needs.resolver.outputs.url }}/api/health"
