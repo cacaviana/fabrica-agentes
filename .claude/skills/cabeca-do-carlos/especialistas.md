@@ -15,6 +15,7 @@ A Cabeça lê esta tabela na etapa 2. Quando criar um especialista novo (`esp-*`
 | Testes | `11-qa-unitario`, `12-qa-integracao`, `13-qa-tela`, `14-playwright-e2e` | |
 | Deploy CI/CD Azure | `17-deploy-cicd` | |
 | Mensageria | `opc-b-mensageria-opcional` | |
+| **Aula / curso técnico narrativo** | `esp-instrutor-databricks` | motor de slides em `~/projects/dabricks-est-connection/motor/` |
 | Pipeline de dados / modelagem | `opc-c-engenheiro-de-dados-plus-bi-opcional` | |
 | **BI / dashboard / storytelling com dados** | `esp-analista-bi-storytelling` | skill `dataviz`; `opc-c-engenheiro-de-dados-plus-bi-opcional` para pipeline |
 | Página de produto / site SaaS | `pp-01` … `pp-12` em ordem | `opc-pp-a-i18n`, `opc-pp-b-seo` |
@@ -25,3 +26,4 @@ A Cabeça lê esta tabela na etapa 2. Quando criar um especialista novo (`esp-*`
 ## Especialistas criados pela Cabeça
 - `esp-analista-bi-storytelling` — 2026-11-22. Fonte: `abdiraimov-otabek/dashboard-design-skill` (★1134, MIT). Primeiro uso: painel do diretor no Petra Coach.
 - `esp-designer-apaixonante` — 2026-11-22. Fonte: `anthropics/skills/skills/frontend-design` (★199k, Apache-2.0). Primeiro uso: 3 direções visuais do Diretor → design system do Petra.
+- `esp-instrutor-databricks` — 2026-12-01. Fontes: `trinarimmer-stack/id-skills-for-claude` (★28, CC-BY-4.0), `edu-ai-builders/visual-cognition-slides` (★91, MIT), `zarazhangrui/frontend-slides` (★33k, MIT), `hakimel/reveal.js` 6.0.2 (★72k, MIT). Primeiro uso: curso Databricks Free Edition (`~/projects/dabricks-est-connection`).
